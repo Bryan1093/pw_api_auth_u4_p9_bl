@@ -6,13 +6,15 @@ import java.util.Set;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import io.smallrye.jwt.build.Jwt;
+import jakarta.inject.Inject;
 import jakarta.ws.rs.Consumes;
-import jakarta.ws.rs.DefaultValue;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.MediaType;
+import uce.edu.web.api.auth.application.UsuarioService;
+import uce.edu.web.api.auth.domain.Usuario;
 
 @Path("/auth")
 @Produces(MediaType.APPLICATION_JSON)
@@ -25,32 +27,36 @@ public class AuthResource {
     @ConfigProperty(name = "auth.token.ttl")
     Long ttl;
 
+    @Inject
+    UsuarioService usuarioService;
+
     @GET
     @Path("/token")
     public TokenResponse token(
-            @QueryParam("user") @DefaultValue("estudiante1") String user,
-            @QueryParam("password") @DefaultValue("1234") String password,
-            @QueryParam("role") @DefaultValue("user") String role) {
+            @QueryParam("user") String user,
+            @QueryParam("password") String password) {
 
-        if (!validarUsuario(user, password)) {
-            throw new jakarta.ws.rs.WebApplicationException(jakarta.ws.rs.core.Response.Status.UNAUTHORIZED);
+        // Validar credenciales contra la base de datos
+        Usuario usuario = usuarioService.validarCredenciales(user, password);
+
+        if (usuario == null) {
+            throw new jakarta.ws.rs.WebApplicationException(
+                    "Credenciales inválidas",
+                    jakarta.ws.rs.core.Response.Status.UNAUTHORIZED);
         }
 
         Instant now = Instant.now();
         Instant exp = now.plusSeconds(ttl);
 
+        // Usar el rol del usuario de la base de datos
         String jwt = Jwt.issuer(issuer)
                 .subject(user)
-                .groups(Set.of(role)) // roles: user / admin
+                .groups(Set.of(usuario.getRol())) // roles: user / admin
                 .issuedAt(now)
                 .expiresAt(exp)
                 .sign();
 
-        return new TokenResponse(jwt, exp.getEpochSecond(), role);
-    }
-
-    private boolean validarUsuario(String user, String password) {
-        return user.equals("estudiante1") && password.equals("1234");
+        return new TokenResponse(jwt, exp.getEpochSecond(), usuario.getRol());
     }
 
     public static class TokenResponse {
